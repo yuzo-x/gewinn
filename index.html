@@ -43,6 +43,11 @@ dl div{border-top:1px solid var(--linie);padding:11px 0}
 dt{color:var(--leise);font-size:14px}dd{margin:0;font-size:19px;font-weight:600}
 dd small{display:block;color:var(--leise);font-size:13px;font-weight:400}
 h2{font-size:17px;margin:26px 0 4px}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{border-top:1px solid var(--linie);padding:10px 0 10px 8px;text-align:right;white-space:nowrap}
+thead th{border:0;padding-top:0;color:var(--leise);font-size:13px;font-weight:400}
+th:first-child{text-align:left;padding-left:0;font-weight:400}th small{display:block;color:var(--leise);font-size:13px}
+td{color:var(--leise)}td.mitte{color:var(--text);font-weight:700}
 ol{list-style:none;padding:0}
 li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;border-top:1px solid var(--linie);padding:10px 0}
 li span{min-width:0;overflow-wrap:anywhere}li small{color:var(--leise);font-size:13px}
@@ -66,6 +71,10 @@ li .r{text-align:right}
     <p class="genau" id="genau"></p>
     <figure id="bild"><svg id="svg" role="img" aria-label="Verlauf des Gewinns"></svg><div class="tipp" id="tipp" hidden></div></figure>
     <dl id="zahlen"></dl>
+    <h2>Schätzung</h2>
+    <p class="genau" id="s-text"></p>
+    <table id="s-tabelle"><thead><tr><th scope="col">Kommt dazu in</th><th scope="col">Vorsichtig</th><th scope="col">Realistisch</th><th scope="col">Wie jetzt</th></tr></thead><tbody id="s-werte"></tbody></table>
+    <p class="genau" id="s-hinweis"></p>
     <h2>Verlauf</h2>
     <div class="wahl breit" role="group" aria-label="Mindestbetrag" id="f-ab">
       <button data-w="0">Alle</button><button data-w="1000">1K+</button><button data-w="100000">100K+</button><button data-w="1000000">1M+</button>
@@ -142,7 +151,18 @@ function zeige() {
   const liste = [["Bekommen", kurz(d.rein) + " $", `${zahl(d.anzahl)} Einsätze`], ["Ausgezahlt", kurz(d.raus) + " $", `${zahl(d.verloren)}-mal gewonnen`],
     ["Pay round", kurz(d.runde) + " $", `${zahl(d.rundeAnzahl)} Zahlungen`], ["Mitspieler", zahl(d.leute), "verschiedene Leute"]];
   $("zahlen").replaceChildren(...liste.map(([a, b, c]) => { const w = el("div"), dd = el("dd", b); dd.append(el("small", c)); w.append(el("dt", a), dd); return w; }));
-  zeigeVerlauf(); male(d.kurve);
+  zeigeSchaetzung(); zeigeVerlauf(); male(d.kurve);
+}
+function zeigeSchaetzung() {
+  const p = daten.prognose;
+  $("s-tabelle").hidden = $("s-hinweis").hidden = !p;
+  if (!p) { $("s-text").textContent = daten.laeuft ? "Gerade gibt es zu wenig neue Daten. Läuft die Mod etwa 20 Minuten durch, steht hier die Schätzung." : "Das Spiel ist aus. Die Schätzung kommt wieder, wenn die Mod etwa 20 Minuten läuft."; return; }
+  $("s-text").textContent = `Zurzeit etwa ${kurz(p.proStunde)} $ pro Stunde, gemessen über ${p.minuten >= 115 ? "2 Stunden" : p.minuten + " Minuten"}.` + (p.ausnahmen ? ` Ein ungewöhnlich großer Einsatz (${plus(p.ausnahmen)}) ist nicht mitgerechnet, weil so etwas selten ist.` : "");
+  $("s-werte").replaceChildren(...p.werte.map(([h, v, r, j]) => {
+    const tr = el("tr"), th = el("th", h === 1 ? "1 Stunde" : h + " Stunden"), bis = daten.stand + h * 3600;
+    th.scope = "row"; th.append(el("small", `bis ${istHeute(bis) ? "" : tag(bis) + " "}${uhr(bis)}`));
+    tr.append(th, el("td", kurz(v)), el("td", kurz(r), "mitte"), el("td", kurz(j))); return tr; }));
+  $("s-hinweis").textContent = (p.fertig ? `Etwa um ${uhr(p.fertig)} Uhr hat die Mod fast alle einmal bezahlt. Ab da rechnet „Realistisch“ mit halb so viel und „Vorsichtig“ mit einem Viertel. ` : "") + "Das ist nur geschätzt und kann stark abweichen.";
 }
 function zeigeVerlauf() {
   for (const [id, wert] of [["f-ab", String(ab)], ["f-art", art]]) for (const b of $(id).children) b.setAttribute("aria-pressed", b.dataset.w === wert);
