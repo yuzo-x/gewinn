@@ -20,6 +20,9 @@ body{background:var(--boden);color:var(--text);font:16px/1.45 system-ui,-apple-s
 main{max-width:560px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) 18px calc(40px + env(safe-area-inset-bottom))}
 .kopf{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
 .status{color:var(--leise);font-size:14px;display:flex;align-items:center;gap:8px}
+.breit{margin-top:8px}.breit button{flex:1;white-space:nowrap;padding:0 4px;font-size:14px}
+#anzahl{margin:10px 0 8px}
+.mehr{font:inherit;color:var(--text);background:var(--karte);border:0;border-radius:10px;width:100%;min-height:46px;margin-top:8px;cursor:pointer}
 .punkt{width:9px;height:9px;border-radius:50%;background:var(--leise);flex:none}
 .an .punkt{background:var(--gut)}
 .wahl{display:flex;background:var(--karte);border-radius:10px;padding:3px}
@@ -63,14 +66,26 @@ li .r{text-align:right}
     <p class="genau" id="genau"></p>
     <figure id="bild"><svg id="svg" role="img" aria-label="Verlauf des Gewinns"></svg><div class="tipp" id="tipp" hidden></div></figure>
     <dl id="zahlen"></dl>
-    <h2>Letzte Einsätze</h2>
+    <h2>Verlauf</h2>
+    <div class="wahl breit" role="group" aria-label="Mindestbetrag" id="f-ab">
+      <button data-w="0">Alle</button><button data-w="1000">1K+</button><button data-w="100000">100K+</button><button data-w="1000000">1M+</button>
+    </div>
+    <div class="wahl breit" role="group" aria-label="Ergebnis" id="f-art">
+      <button data-w="">Alle</button><button data-w="L">Gewinn</button><button data-w="W">Verlust</button>
+    </div>
+    <p class="genau" id="anzahl" role="status"></p>
     <ol id="liste"></ol>
+    <button class="mehr" id="mehr">Mehr anzeigen</button>
   </div>
 </main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id), LOKAL = ["localhost", "127.0.0.1"].includes(location.hostname);
-const QUELLEN = LOKAL ? ["d.json"] : ["https://api.github.com/repos/yuzo-x/gewinn/contents/d.json?ref=data", "https://raw.githubusercontent.com/yuzo-x/gewinn/data/d.json"];
+// GitHub merkt sich jede Datei 5 Minuten, darum liegt derselbe Stand unter 10 Namen und jede Minute ist ein anderer dran.
+const quellen = () => LOKAL ? ["d.json"] : [`https://raw.githubusercontent.com/yuzo-x/gewinn/data/d${Math.floor(Date.now() / 60000) % 10}.json`, "https://api.github.com/repos/yuzo-x/gewinn/contents/d.json?ref=data"];
+const SEITE = 40;
+let ab = 1e5, art = "", zeilen = SEITE;
+try { const f = JSON.parse(localStorage.getItem("filter")); if (f) { ab = f.ab; art = f.art; } } catch {}
 let daten = null, zeitraum = "alles";
 // Der Schlüssel steht hinter dem # und wird vom Browser nie an einen Server geschickt.
 let key = location.hash.slice(1);
@@ -93,7 +108,7 @@ function el(name, text, klasse) { const e = document.createElement(name); if (te
 async function lade() {
   if (!key) return melde("Hier fehlt dein Schlüssel. Öffne die Seite mit dem ganzen Link, den du bekommen hast.");
   let fehler = "Gerade kommen keine Daten an. Ich versuche es gleich nochmal.";
-  for (const url of QUELLEN) {
+  for (const url of quellen()) {
     try {
       const r = await fetch(url, { cache: "no-store", headers: url.includes("api.github") ? { Accept: "application/vnd.github.raw+json" } : {} });
       if (!r.ok) continue;
@@ -127,13 +142,20 @@ function zeige() {
   const liste = [["Bekommen", kurz(d.rein) + " $", `${zahl(d.anzahl)} Einsätze`], ["Ausgezahlt", kurz(d.raus) + " $", `${zahl(d.verloren)}-mal gewonnen`],
     ["Pay round", kurz(d.runde) + " $", `${zahl(d.rundeAnzahl)} Zahlungen`], ["Mitspieler", zahl(d.leute), "verschiedene Leute"]];
   $("zahlen").replaceChildren(...liste.map(([a, b, c]) => { const w = el("div"), dd = el("dd", b); dd.append(el("small", c)); w.append(el("dt", a), dd); return w; }));
-  const letzte = daten.letzte.filter(e => zeitraum === "alles" || istHeute(e.t));
+  zeigeVerlauf(); male(d.kurve);
+}
+function zeigeVerlauf() {
+  for (const [id, wert] of [["f-ab", String(ab)], ["f-art", art]]) for (const b of $(id).children) b.setAttribute("aria-pressed", b.dataset.w === wert);
+  const passend = daten.verlauf.map(([t, name, einsatz, plus, art]) => ({ t, name, einsatz, plus, art }))
+    .filter(e => (zeitraum === "alles" || istHeute(e.t)) && e.einsatz >= ab && (!art || e.art === art));
+  const letzte = passend.slice(0, zeilen);
+  $("anzahl").textContent = passend.length ? `${zahl(letzte.length)} von ${zahl(passend.length)} ${passend.length === 1 ? "Einsatz" : "Einsätzen"}` : "";
+  $("mehr").hidden = passend.length <= zeilen;
   $("liste").replaceChildren(...(letzte.length ? letzte.map(e => {
     const li = el("li"), l = el("span", e.name), r = el("span", plus(e.plus), "r " + farbe(e.plus));
     li.append(l, r, el("small", (istHeute(e.t) ? "" : tag(e.t) + " ") + uhr(e.t) + " Uhr"),
-      el("small", `${kurz(e.einsatz)} $ gesetzt, ${e.art === "WON" ? "gewonnen" : e.art === "LOST" ? "verloren" : "zurückgezahlt"}`, "r"));
-    return li; }) : [el("li", "Noch keine Einsätze.")]));
-  male(d.kurve);
+      el("small", `${kurz(e.einsatz)} $ gesetzt, ${e.art === "W" ? "gewonnen" : e.art === "L" ? "verloren" : "zurückgezahlt"}`, "r"));
+    return li; }) : [el("li", "Keine passenden Einsätze.")]));
 }
 
 let skala = null;
@@ -166,11 +188,18 @@ function zeig(ev) {
 }
 $("bild").addEventListener("pointermove", zeig); $("bild").addEventListener("pointerdown", zeig);
 $("bild").addEventListener("pointerleave", () => daten && male(daten[zeitraum].kurve));
-for (const z of ["heute", "alles"]) $("b-" + z).onclick = () => { zeitraum = z; if (daten) zeige(); };
+for (const z of ["heute", "alles"]) $("b-" + z).onclick = () => { zeitraum = z; zeilen = SEITE; if (daten) zeige(); };
+for (const id of ["f-ab", "f-art"]) $(id).onclick = ev => {
+  const b = ev.target.closest("button"); if (!b || !daten) return;
+  if (id === "f-ab") ab = Number(b.dataset.w); else art = b.dataset.w;
+  zeilen = SEITE; try { localStorage.setItem("filter", JSON.stringify({ ab, art })); } catch {}
+  zeigeVerlauf();
+};
+$("mehr").onclick = () => { zeilen += SEITE; zeigeVerlauf(); };
 addEventListener("resize", () => daten && male(daten[zeitraum].kurve));
 addEventListener("hashchange", () => { key = location.hash.slice(1) || key; try { localStorage.setItem("k", key); } catch {} lade(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) lade(); });
-setInterval(() => { if (!document.hidden) lade(); }, 90000); setInterval(stand, 20000);
+setInterval(() => { if (!document.hidden) lade(); }, 60000); setInterval(stand, 20000);
 lade();
 </script>
 </body>
