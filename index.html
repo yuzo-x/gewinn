@@ -52,6 +52,14 @@ ol{list-style:none;padding:0}
 li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;border-top:1px solid var(--linie);padding:10px 0}
 li span{min-width:0;overflow-wrap:anywhere}li small{color:var(--leise);font-size:13px}
 li .r{text-align:right}
+.name{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer;min-width:0;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:var(--leise);text-underline-offset:4px;position:relative}
+.name::after{content:"";position:absolute;inset:-10px -16px -28px -4px}
+dialog{color:inherit;background:var(--karte);border:0;border-radius:16px;width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 40px);margin:auto;padding:18px}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0;font-size:20px;overflow-wrap:anywhere}dialog h3{font-size:14px;font-weight:400;color:var(--leise);margin-top:16px}
+dialog .konto{font-size:clamp(32px,11vw,44px);font-weight:700;letter-spacing:-.02em;line-height:1.15}
+dialog .offen{font-size:24px}
+.zu{font:inherit;color:var(--text);background:var(--linie);border:0;border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer;flex:none}
 .meldung{background:var(--karte);border-radius:12px;padding:16px;margin-top:24px}
 [hidden]{display:none!important}
 </style>
@@ -87,6 +95,13 @@ li .r{text-align:right}
     <button class="mehr" id="mehr">Mehr anzeigen</button>
   </div>
 </main>
+<dialog id="spieler" aria-labelledby="p-name">
+  <div class="kopf"><h2 id="p-name"></h2><button class="zu" id="p-zu">Schließen</button></div>
+  <h3>Kontostand im Spiel</h3>
+  <p class="konto" id="p-konto"></p>
+  <p class="genau" id="p-stand"></p>
+  <dl id="p-zahlen"></dl>
+</dialog>
 <script>
 "use strict";
 const $ = id => document.getElementById(id), LOKAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -150,8 +165,30 @@ function zeige() {
   $("genau").textContent = `genau ${zahl(Math.round(d.gewinn))} $, Steuer ist abgezogen`;
   const liste = [["Bekommen", kurz(d.rein) + " $", `${zahl(d.anzahl)} Einsätze`], ["Ausgezahlt", kurz(d.raus) + " $", `${zahl(d.verloren)}-mal gewonnen`],
     ["Pay round", kurz(d.runde) + " $", `${zahl(d.rundeAnzahl)} Zahlungen`], ["Mitspieler", zahl(d.leute), "verschiedene Leute"]];
-  $("zahlen").replaceChildren(...liste.map(([a, b, c]) => { const w = el("div"), dd = el("dd", b); dd.append(el("small", c)); w.append(el("dt", a), dd); return w; }));
+  $("zahlen").replaceChildren(...kacheln(liste));
   zeigeSchaetzung(); zeigeVerlauf(); male(d.kurve);
+  if ($("spieler").open) zeigeSpieler(offen);
+}
+let offen = "";
+const wann = t => (istHeute(t) ? "" : tag(t) + " ") + uhr(t) + " Uhr";
+function kacheln(liste) {
+  return liste.map(([a, b, c, f]) => { const w = el("div"), dd = el("dd", b, f); dd.append(el("small", c)); w.append(el("dt", a), dd); return w; });
+}
+function zeigeSpieler(wer) {
+  const p = daten.spieler?.[wer]; if (!p) return;
+  const [name, n, siege, geboten, gewonnen, verloren, haus, erster, letzter, konto, zeit, pech] = p, bilanz = gewonnen - verloren;
+  offen = wer; $("p-name").textContent = name;
+  $("p-konto").textContent = konto == null ? "Noch unbekannt" : kurz(konto) + " $";
+  $("p-konto").className = konto == null ? "konto offen" : "konto";
+  $("p-stand").textContent = konto == null ? "Die Mod fragt ihn nach dem nächsten Einsatz ab." : `Stand ${wann(zeit)}`;
+  $("p-zahlen").replaceChildren(...kacheln([
+    ["Geboten", kurz(geboten) + " $", `${zahl(n)} ${n === 1 ? "Einsatz" : "Einsätze"}`],
+    ["Unterm Strich", plus(bilanz), "für den Spieler"],
+    ["Gewonnen", kurz(gewonnen) + " $", `${zahl(siege)}-mal`],
+    ["Verloren", kurz(verloren) + " $", `${zahl(pech)}-mal`],
+    ["Dein Gewinn", plus(haus), "Steuer ist abgezogen", farbe(haus)],
+    ["Zuletzt dabei", wann(letzter), `zuerst ${wann(erster)}`]]));
+  if (!$("spieler").open) $("spieler").showModal();
 }
 function zeigeSchaetzung() {
   const p = daten.prognose?.riesen ? daten.prognose : null;
@@ -174,7 +211,8 @@ function zeigeVerlauf() {
   $("anzahl").textContent = passend.length ? `${zahl(letzte.length)} von ${zahl(passend.length)} ${passend.length === 1 ? "Einsatz" : "Einsätzen"}` : "";
   $("mehr").hidden = passend.length <= zeilen;
   $("liste").replaceChildren(...(letzte.length ? letzte.map(e => {
-    const li = el("li"), l = el("span", e.name), r = el("span", plus(e.plus), "r " + farbe(e.plus));
+    const li = el("li"), l = el("button", e.name, "name"), r = el("span", plus(e.plus), "r " + farbe(e.plus));
+    l.onclick = () => zeigeSpieler(e.name.toLowerCase());
     li.append(l, r, el("small", (istHeute(e.t) ? "" : tag(e.t) + " ") + uhr(e.t) + " Uhr"),
       el("small", `${kurz(e.einsatz)} $ gesetzt, ${e.art === "W" ? "gewonnen" : e.art === "L" ? "verloren" : "zurückgezahlt"}`, "r"));
     return li; }) : [el("li", "Keine passenden Einsätze.")]));
@@ -217,6 +255,8 @@ for (const id of ["f-ab", "f-art"]) $(id).onclick = ev => {
   zeilen = SEITE; try { localStorage.setItem("filter", JSON.stringify({ ab, art })); } catch {}
   zeigeVerlauf();
 };
+$("p-zu").onclick = () => $("spieler").close();
+$("spieler").onclick = ev => { if (ev.target === $("spieler")) $("spieler").close(); };
 $("mehr").onclick = () => { zeilen += SEITE; zeigeVerlauf(); };
 addEventListener("resize", () => daten && male(daten[zeitraum].kurve));
 addEventListener("hashchange", () => { key = location.hash.slice(1) || key; try { localStorage.setItem("k", key); } catch {} lade(); });
